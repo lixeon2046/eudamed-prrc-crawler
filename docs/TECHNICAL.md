@@ -101,7 +101,7 @@ Regions follow the national standard division: 华北/东北/华东/华中/华�
 
 `gui.py` is frozen with PyInstaller (`--onefile --windowed`) by
 `.github/workflows/build.yml` on 5 runners:
-`windows-latest` (x64), `windows-11-arm` (ARM64), `macos-13` (x64),
+`windows-latest` (x64), `windows-11-arm` (ARM64), `macos-15-intel` (x64),
 `macos-14` (ARM64), `ubuntu-latest` (x64). Artifacts are attached to the
 GitHub Release created for each `v*` tag.
 GitHub Actions 在 5 种运行器上用 PyInstaller 构建单文件可执行程序，
