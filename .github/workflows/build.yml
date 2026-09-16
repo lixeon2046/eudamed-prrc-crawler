@@ -1,0 +1,91 @@
+name: Build release binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.artifact }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: windows-x64
+          - os: windows-11-arm
+            artifact: windows-arm64
+          - os: macos-13
+            artifact: macos-x64
+          - os: macos-14
+            artifact: macos-arm64
+          - os: ubuntu-latest
+            artifact: linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Install Tk (Linux only)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y python3-tk
+
+      - name: Smoke test (headless import)
+        shell: bash
+        run: python -c "import eudamed.crawler, eudamed.export, eudamed.classify; import cli; print('imports ok')"
+
+      - name: Freeze with PyInstaller
+        shell: bash
+        run: |
+          pyinstaller --noconfirm --onefile --windowed \
+            --name EUDAMED-PRRC-Crawler gui.py
+
+      - name: Package artifact
+        shell: bash
+        run: |
+          mkdir -p stage
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp dist/EUDAMED-PRRC-Crawler.exe stage/
+            cp README.md README_zh.md LICENSE stage/
+            (cd stage && python -c "import shutil; shutil.make_archive('../EUDAMED-PRRC-Crawler_${{ matrix.artifact }}', 'zip', '.')")
+          else
+            cp dist/EUDAMED-PRRC-Crawler stage/
+            cp README.md README_zh.md LICENSE stage/
+            (cd stage && zip -r ../EUDAMED-PRRC-Crawler_${{ matrix.artifact }}.zip .)
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EUDAMED-PRRC-Crawler_${{ matrix.artifact }}
+          path: EUDAMED-PRRC-Crawler_${{ matrix.artifact }}.zip
+
+  release:
+    name: publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: assets/*.zip
+          generate_release_notes: true
