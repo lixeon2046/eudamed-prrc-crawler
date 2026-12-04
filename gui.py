@@ -8,6 +8,7 @@ install with: sudo apt install python3-tk).
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -24,13 +25,13 @@ else:
 if APP_DIR not in sys.path:
     sys.path.insert(0, APP_DIR)
 
-from eudamed import api  # noqa: E402
-from eudamed.client import configure  # noqa: E402
-from eudamed.crawler import CrawlOptions, EudamedCrawler  # noqa: E402
-from eudamed.export import export  # noqa: E402
-
 DATA_DIR = os.path.join(APP_DIR, "data")
 SETTINGS_FILE = os.path.join(DATA_DIR, "gui_settings.json")
+
+from eudamed import __version__, api  # noqa: E402
+from eudamed.client import configure, rate_limit_status  # noqa: E402
+from eudamed.crawler import CrawlOptions, EudamedCrawler  # noqa: E402
+from eudamed.export import export  # noqa: E402
 
 FALLBACK_ACTOR_TYPES = [
     ("refdata.actor-type.manufacturer", "Manufacturer 制造商"),
@@ -151,7 +152,7 @@ class App(tk.Tk):
         f_net = ttk.LabelFrame(root, text=" Network 网络 (adapt to your connection 根据你的网络条件调整) ")
         f_net.pack(fill="x", **pad)
         ttk.Label(f_net, text="Workers 并发:").grid(row=0, column=0, sticky="e", padx=6, pady=5)
-        self.workers_var = tk.StringVar(value="12")
+        self.workers_var = tk.StringVar(value="6")
         ttk.Spinbox(f_net, from_=1, to=48, width=5, textvariable=self.workers_var).grid(
             row=0, column=1, sticky="w")
         ttk.Label(f_net, text="Delay/req 间隔(s):").grid(row=0, column=2, sticky="e", padx=6)
@@ -163,12 +164,15 @@ class App(tk.Tk):
         ttk.Spinbox(f_net, from_=10, to=300, width=5, textvariable=self.timeout_var).grid(
             row=0, column=5, sticky="w")
         ttk.Label(f_net, text="Retries 重试:").grid(row=0, column=6, sticky="e", padx=6)
-        self.attempts_var = tk.StringVar(value="6")
+        self.attempts_var = tk.StringVar(value="5")
         ttk.Spinbox(f_net, from_=1, to=20, width=5, textvariable=self.attempts_var).grid(
             row=0, column=7, sticky="w")
         tip = ttk.Label(f_net, foreground="#666", wraplength=900, justify="left",
-                        text="Tip 提示: 502/timeout errors are retried automatically; resume is "
-                             "built-in (data/ checkpoints). 出错自动重试；断点续传已内置。")
+                        text="Tip 提示: 502/timeout errors are retried automatically. A 429 stops "
+                             "the run and keeps progress — wait a few minutes before resuming. "
+                             "The index auto-refreshes every 6h; resume is built-in (data/).\n"
+                             "502/超时自动重试；429 会安全停止并保留进度，请等待几分钟再继续；"
+                             "索引每 6 小时自动刷新；断点续传已内置。")
         tip.grid(row=1, column=0, columnspan=8, sticky="w", padx=8, pady=(0, 4))
 
         # --- controls ---
@@ -218,12 +222,48 @@ class App(tk.Tk):
     def _combo_code(combo, default=None):
         pairs = getattr(combo, "_pairs", [])
         try:
+            text = combo.get().strip()
+        except Exception:  # noqa: BLE001
+            text = ""
+        if text:
+            for code, label in pairs:
+                if text == code or text == label:
+                    return code
+            if " - " in text:
+                head = text.split(" - ", 1)[0].strip()
+                for code, _ in pairs:
+                    if head == code:
+                        return code
+        try:
             idx = combo.current()
-        except Exception:
+        except Exception:  # noqa: BLE001
             idx = -1
         if 0 <= idx < len(pairs):
             return pairs[idx][0]
         return default
+
+    def _resolve_country(self):
+        text = self.country_var.get().strip()
+        code = self._combo_code(self.country_combo, None)
+        if code is not None:
+            return code
+        if not text or text.lower().startswith("(all"):
+            return ""
+        if re.match(r"^[A-Za-z]{2}$", text):
+            return text.upper()
+        raise ValueError(
+            "Unknown country 未知国家: {!r}\n"
+            "Pick a value from the list or type a two-letter ISO code (e.g. CN, DE)."
+            .format(text))
+
+    def _resolve_actor_type(self):
+        text = self.actor_var.get().strip()
+        code = self._combo_code(self.actor_combo, None)
+        if code is not None:
+            return code
+        if text.startswith("refdata.actor-type."):
+            return text
+        raise ValueError("Unknown actor type 未知主体类型: {!r}".format(text))
 
     def _browse_out(self):
         fmt = self.fmt_var.get()
@@ -289,10 +329,15 @@ class App(tk.Tk):
             self.country_var.set(s.get("country", "CN"))
             self.fmt_var.set(s.get("format", "xlsx"))
             self.out_var.set(s.get("output", self.out_var.get()))
-            self.workers_var.set(str(s.get("workers", 12)))
+            workers = int(s.get("workers", 6))
+            if int(s.get("settings_version", 1)) < 2 and workers > 6:
+                # v1.0 defaulted to 12 workers; v1.1 lowers it to 6 because
+                # EUDAMED now rate-limits bursts aggressively.
+                workers = 6
+            self.workers_var.set(str(workers))
             self.delay_var.set(str(s.get("delay", 0)))
             self.timeout_var.set(str(s.get("timeout", 60)))
-            self.attempts_var.set(str(s.get("attempts", 6)))
+            self.attempts_var.set(str(s.get("attempts", 5)))
             self.split_var.set(str(s.get("split", 0)))
             self.opt_company.set(bool(s.get("company", False)))
             self.opt_region.set(bool(s.get("region", True)))
@@ -313,6 +358,7 @@ class App(tk.Tk):
             os.makedirs(DATA_DIR, exist_ok=True)
             with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
                 json.dump({
+                    "settings_version": 2,
                     "country": self._combo_code(self.country_combo, "CN"),
                     "format": self.fmt_var.get(),
                     "output": self.out_var.get(),
@@ -329,42 +375,66 @@ class App(tk.Tk):
 
     # ---------- actions ----------
     def _collect_options(self):
-        country = self._combo_code(self.country_combo, self.country_var.get())
-        actor_type = self._combo_code(self.actor_combo, api.DEFAULT_ACTOR_TYPE)
+        country = self._resolve_country()
+        actor_type = self._resolve_actor_type()
         configure(timeout=int(self.timeout_var.get()),
                   attempts=int(self.attempts_var.get()),
                   delay=float(self.delay_var.get()))
-        opt = CrawlOptions(
+        option = CrawlOptions(
             data_dir=DATA_DIR,
             actor_type=actor_type,
             country=country or None,
             detail_workers=max(1, int(self.workers_var.get())),
-            index_workers=min(8, max(1, int(self.workers_var.get()) // 2)),
+            index_workers=max(1, min(8, int(self.workers_var.get()) // 2)),
             fetch_company=self.opt_company.get(),
             fetch_prrc=True,
             classify_region=self.opt_region.get(),
         )
-        return opt
+        return option
+
+    def _set_running(self, running, stoppable=True):
+        state = "disabled" if running else "normal"
+        self.btn_start.configure(state=state)
+        self.btn_rebuild.configure(state=state)
+        self.btn_stop.configure(state="normal" if running and stoppable else "disabled")
 
     def _start(self):
         if self.worker and self.worker.is_alive():
             return
+        remaining, _ = rate_limit_status()
+        if remaining > 60:
+            messagebox.showwarning(
+                "Rate limited 被限流",
+                "EUDAMED asked to wait about {:.0f} more seconds.\n"
+                "Starting now would only extend the block.\n\n"
+                "EUDAMED 要求再等待约 {:.0f} 秒；现在重试只会延长封禁。"
+                .format(remaining, remaining))
+            return
         self._save_settings()
+        try:
+            option = self._collect_options()
+            split = int(self.split_var.get() or 0)
+        except (ValueError, TypeError) as exc:
+            messagebox.showerror("Invalid settings 设置无效", str(exc))
+            return
         self.stop_event.clear()
-        opt = self._collect_options()
+        reset_rate_limit()
 
         fmt = self.fmt_var.get()
         out = self.out_var.get()
         if not out.lower().endswith((".xlsx", ".csv")):
             out += ".xlsx" if fmt == "xlsx" else ".csv"
-        split = int(self.split_var.get() or 0)
-        with_region = self.opt_region.get() and (opt.country in ("CN", None))
+
+        with_region = self.opt_region.get()
+        if with_region and option.country != "CN":
+            with_region = False
+            self.log("Region classification is China-only 区域分类仅适用于中国，已自动关闭。")
         with_company = self.opt_company.get()
 
         def progress_cb(**kw):
-            msg = kw.get("message")
-            if msg:
-                self.log("[{}] {}".format(kw.get("phase", ""), msg))
+            message = kw.get("message")
+            if message:
+                self.log("[{}] {}".format(kw.get("phase", ""), message))
             done, total = kw.get("done"), kw.get("total")
             if done is not None and total:
                 extra = ""
@@ -374,31 +444,37 @@ class App(tk.Tk):
                         extra += ", eta {:.0f}s".format(kw["eta"])
                     extra += ")"
                 self.msg_queue.put(("progress", (done, total,
-                                                 "{}: {}/{}{}".format(kw.get("phase", ""), done, total, extra))))
+                                                 "{}: {}/{}{}".format(
+                                                     kw.get("phase", ""), done, total, extra))))
 
-        self.crawler = EudamedCrawler(opt, stop_event=self.stop_event, progress=progress_cb)
+        self.crawler = EudamedCrawler(option, stop_event=self.stop_event,
+                                      progress=progress_cb)
 
         def work():
             try:
                 result = self.crawler.run()
-                if self.stop_event.is_set():
+                if result.rate_limited:
+                    self.msg_queue.put(("done", ("rate_limited", result.error)))
+                    return
+                if result.stopped:
                     self.msg_queue.put(("done", ("stopped", 0)))
                     return
-                actors, records = result.actors, result.records
-                paths = export(records, actors, out, fmt=fmt,
+                if result.error and not result.actors:
+                    self.msg_queue.put(("done", ("error", result.error)))
+                    return
+                paths = export(result.records, result.actors, out, fmt=fmt,
                                with_region=with_region, with_company=with_company,
                                split_rows=split)
                 self.msg_queue.put(("done", ("ok", paths)))
-            except Exception as e:  # noqa: BLE001
-                self.msg_queue.put(("done", ("error", repr(e))))
+            except Exception as exc:  # noqa: BLE001
+                self.msg_queue.put(("done", ("error", repr(exc))))
 
-        self.btn_start.configure(state="disabled")
-        self.btn_stop.configure(state="normal")
+        self._set_running(True)
         self.progress["value"] = 0
         self.worker = threading.Thread(target=work, daemon=True)
         self.worker.start()
         self.log("Crawl started 开始抓取: country={}, actorType={}, workers={}".format(
-            opt.country or "ALL", opt.actor_type, opt.detail_workers))
+            option.country or "ALL", option.actor_type, option.detail_workers))
 
     def _stop(self):
         self.stop_event.set()
@@ -407,58 +483,85 @@ class App(tk.Tk):
 
     def _on_finished(self, payload):
         kind, data = payload
-        self.btn_start.configure(state="normal")
-        self.btn_stop.configure(state="disabled")
+        self._set_running(False)
         if kind == "ok":
             self.status_var.set("Done 完成")
             self.progress["value"] = self.progress["maximum"]
-            for p in data:
-                self.log("Wrote 已输出: {}".format(p))
+            for path in data:
+                self.log("Wrote 已输出: {}".format(path))
             messagebox.showinfo("Done 完成",
                                 "Export written 已导出:\n" + "\n".join(data))
         elif kind == "stopped":
             self.status_var.set("Stopped 已停止 (progress saved 进度已保存)")
-            self.log("Stopped. Progress is checkpointed — press Start to resume 已停止，再次点击开始可断点续传。")
+            self.log("Stopped. Progress is checkpointed — press Start to resume "
+                     "已停止，再次点击开始可断点续传。")
+        elif kind == "rate_limited":
+            self.status_var.set("Rate limited 被限流")
+            self.log("RATE LIMITED: {}".format(data))
+            self.log("Progress is saved. Wait a few minutes, then press Start to resume "
+                     "— retrying immediately only extends the block. "
+                     "进度已保存，请等待几分钟后再点开始；立即重试会延长封禁。")
+            messagebox.showwarning(
+                "Rate limited 被限流",
+                "EUDAMED temporarily refused requests (HTTP 429).\n\n"
+                "Progress is saved. Wait a few minutes before retrying; retrying "
+                "immediately makes the block longer.\n\n"
+                "EUDAMED 暂时拒绝请求（429）。进度已保存，请等待几分钟后再试；"
+                "立即重试会延长封禁时间。")
         else:
             self.status_var.set("Error 错误")
             self.log("ERROR: {}".format(data))
             messagebox.showerror("Error 错误", str(data))
 
     def _rebuild(self):
+        if self.worker and self.worker.is_alive():
+            return
         self._save_settings()
-        opt = self._collect_options()
+        try:
+            option = self._collect_options()
+            split = int(self.split_var.get() or 0)
+        except (ValueError, TypeError) as exc:
+            messagebox.showerror("Invalid settings 设置无效", str(exc))
+            return
         fmt = self.fmt_var.get()
         out = self.out_var.get()
         if not out.lower().endswith((".xlsx", ".csv")):
             out += ".xlsx" if fmt == "xlsx" else ".csv"
+        with_region = self.opt_region.get() and option.country == "CN"
+        if self.opt_region.get() and not with_region:
+            self.log("Region classification is China-only 区域分类仅适用于中国，已自动关闭。")
+        with_company = self.opt_company.get()
 
         def work():
             try:
-                crawler = EudamedCrawler(opt)
-                actors = crawler.fetch_index()
+                crawler = EudamedCrawler(option)
+                actors = crawler.fetch_index(offline=True)
                 records = crawler.load_done()
-                with_region = self.opt_region.get() and (opt.country in ("CN", None))
                 paths = export(records, actors, out, fmt=fmt,
                                with_region=with_region,
-                               with_company=self.opt_company.get(),
-                               split_rows=int(self.split_var.get() or 0))
+                               with_company=with_company,
+                               split_rows=split)
                 self.msg_queue.put(("done", ("ok", paths)))
-            except Exception as e:  # noqa: BLE001
-                self.msg_queue.put(("done", ("error", repr(e))))
+            except Exception as exc:  # noqa: BLE001
+                self.msg_queue.put(("done", ("error", repr(exc))))
 
-        threading.Thread(target=work, daemon=True).start()
+        self._set_running(True, stoppable=False)
+        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker.start()
         self.log("Rebuilding export from cached data… 正在用缓存数据重建导出…")
 
     def _about(self):
         messagebox.showinfo(
             "About 关于",
             APP_TITLE + "\n\n"
-            "Version 版本: 1.0.0\n"
+            "Version 版本: {}\n"
             "Data source 数据源: EUDAMED public search (ec.europa.eu)\n"
             "Fields 字段: Actor SRN / Name / PRRC (name, phone, email)\n\n"
+            "v1.1: atomic checkpoints, index auto-refresh (6h), 429 cooldown.\n"
+            "v1.1：原子化断点、索引 6 小时自动刷新、429 冷却保护。\n\n"
             "Uses only the public, no-login EUDAMED API. Please crawl responsibly:\n"
             "仅使用 EUDAMED 公开接口，请合理设置并发，勿对服务器造成压力。\n\n"
-            "License 许可: MIT")
+            "License 许可: MIT".format(__version__))
 
 
 def main():

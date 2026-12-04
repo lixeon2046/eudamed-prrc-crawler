@@ -103,7 +103,6 @@ POSTAL_PREFIX = {
     "75": "Ningxia",
     "81": "Qinghai",
     "83": "Xinjiang", "84": "Xinjiang",
-    "85": "Tibet", "86": "Tibet",
     "99": "Hong Kong",
 }
 
@@ -124,27 +123,27 @@ CITY_TO_PROVINCE = {
     "Wuzhou": "Guangxi", "Beihai": "Guangxi", "Yulin": "Guangxi",
     "Haikou": "Hainan", "Sanya": "Hainan",
     "Nanjing": "Jiangsu", "Wuxi": "Jiangsu", "Xuzhou": "Jiangsu",
-    "Changzhou": "Jiangsu", "Suzhou": "Jiangsu", "Nantong": "Jiangsu",
+    "Changzhou": "Jiangsu", "Nantong": "Jiangsu",
     "Lianyungang": "Jiangsu", "Huai'an": "Jiangsu", "Huaian": "Jiangsu",
     "Yancheng": "Jiangsu", "Yangzhou": "Jiangsu", "Zhenjiang": "Jiangsu",
-    "Taizhou": "Jiangsu", "Suqian": "Jiangsu", "Kunshan": "Jiangsu",
+    "Suqian": "Jiangsu", "Kunshan": "Jiangsu",
     "Hangzhou": "Zhejiang", "Ningbo": "Zhejiang", "Wenzhou": "Zhejiang",
     "Jiaxing": "Zhejiang", "Huzhou": "Zhejiang", "Shaoxing": "Zhejiang",
     "Jinhua": "Zhejiang", "Quzhou": "Zhejiang", "Zhoushan": "Zhejiang",
-    "Taizhou": "Zhejiang", "Lishui": "Zhejiang", "Yiwu": "Zhejiang",
+    "Lishui": "Zhejiang", "Yiwu": "Zhejiang",
     "Cixi": "Zhejiang", "Yuyao": "Zhejiang",
     "Hefei": "Anhui", "Wuhu": "Anhui", "Bengbu": "Anhui", "Huainan": "Anhui",
     "Ma'anshan": "Anhui", "Maanshan": "Anhui", "Huaibei": "Anhui",
     "Tongling": "Anhui", "Anqing": "Anhui", "Huangshan": "Anhui",
-    "Chuzhou": "Anhui", "Fuyang": "Anhui", "Suzhou": "Anhui",
+    "Chuzhou": "Anhui", "Fuyang": "Anhui",
     "Lu'an": "Anhui", "Bozhou": "Anhui", "Chizhou": "Anhui", "Xuancheng": "Anhui",
-    "Fuzhou": "Fujian", "Xiamen": "Fujian", "Putian": "Fujian",
+    "Xiamen": "Fujian", "Putian": "Fujian",
     "Sanming": "Fujian", "Quanzhou": "Fujian", "Zhangzhou": "Fujian",
     "Nanping": "Fujian", "Longyan": "Fujian", "Ningde": "Fujian",
     "Nanchang": "Jiangxi", "Jingdezhen": "Jiangxi", "Pingxiang": "Jiangxi",
     "Jiujiang": "Jiangxi", "Xinyu": "Jiangxi", "Yingtan": "Jiangxi",
-    "Ganzhou": "Jiangxi", "Ji'an": "Jiangxi", "Jian": "Jiangxi",
-    "Yichun": "Jiangxi", "Fuzhou": "Jiangxi", "Shangrao": "Jiangxi",
+    "Ganzhou": "Jiangxi", "Ji'an": "Jiangxi",
+    "Shangrao": "Jiangxi",
     "Jinan": "Shandong", "Qingdao": "Shandong", "Zibo": "Shandong",
     "Zaozhuang": "Shandong", "Dongying": "Shandong", "Yantai": "Shandong",
     "Weifang": "Shandong", "Jining": "Shandong", "Tai'an": "Shandong",
@@ -191,6 +190,19 @@ CITY_TO_PROVINCE = {
     "Mudanjiang": "Heilongjiang",
 }
 
+# Prefecture-level cities whose name exists in more than one province.
+# Postal code is the only safe discriminator; without it the classifier
+# reports Unknown instead of silently guessing (v1.0 mapped Suzhou to Anhui
+# and Fuzhou to Jiangxi because the later dict key won).
+AMBIGUOUS_CITIES = {
+    "suzhou": ("Jiangsu", "Anhui"),
+    "taizhou": ("Jiangsu", "Zhejiang"),
+    "fuzhou": ("Fujian", "Jiangxi"),
+    "yichun": ("Jiangxi", "Heilongjiang"),
+}
+
+CN_COUNTRY_CODES = {"CN", "HK", "MO"}
+
 KEYWORD_PROVINCE = {
     "beijing": "Beijing", "tianjin": "Tianjin", "shanghai": "Shanghai",
     "chongqing": "Chongqing", "guangdong": "Guangdong", "guangxi": "Guangxi",
@@ -204,22 +216,23 @@ KEYWORD_PROVINCE = {
     "shanxi": "Shanxi", "inner mongolia": "Inner Mongolia",
     "neimenggu": "Inner Mongolia", "liaoning": "Liaoning", "jilin": "Jilin",
     "heilongjiang": "Heilongjiang",
-    "hong kong": "Hong Kong", "hongkong": "Hong Kong", "hk": "Hong Kong",
+    "hong kong": "Hong Kong", "hongkong": "Hong Kong",
     "kowloon": "Hong Kong", "new territories": "Hong Kong",
     "macau": "Macau", "macao": "Macau",
     "shan dong": "Shandong", "guang dong": "Guangdong", "guang xi": "Guangxi",
     "hu nan": "Hunan", "hu bei": "Hubei", "he nan": "Henan", "he bei": "Hebei",
     "zhe jiang": "Zhejiang", "jiang su": "Jiangsu", "jiang xi": "Jiangxi",
-    "si chuan": "Sichuan", "liaoning": "Liaoning", "hei long jiang": "Heilongjiang",
+    "si chuan": "Sichuan", "hei long jiang": "Heilongjiang",
     "nei meng gu": "Inner Mongolia", "xin jiang": "Xinjiang", "ning xia": "Ningxia",
 }
 
 
 def province_from_postal(postal):
+    """Chinese postal codes are exactly six digits (999077 = Hong Kong)."""
     if not postal:
         return None
     digits = "".join(ch for ch in str(postal) if ch.isdigit())
-    if len(digits) < 2:
+    if len(digits) != 6:
         return None
     if digits in POSTAL_FULL:
         return POSTAL_FULL[digits]
@@ -251,40 +264,63 @@ def city_from_name(city):
     return c or None
 
 
-def foreign_hint(actor):
+def foreign_hint(actor, allow_zip=True):
     text = " ".join(str(actor.get(k) or "") for k in ("city", "address", "name"))
-    m = _foreign_re().search(text.lower())
-    if m:
-        return m.group(1).title()
-    digits = "".join(ch for ch in str(actor.get("postalZone") or "") if ch.isdigit())
-    if len(digits) == 5:
-        return "US-ZIP {}".format(digits)
+    match = _foreign_re().search(text.lower())
+    if match:
+        return match.group(1).title()
+    if allow_zip:
+        digits = "".join(ch for ch in str(actor.get("postalZone") or "") if ch.isdigit())
+        if len(digits) == 5:
+            return "US-ZIP {}".format(digits)
     return None
 
 
-def classify(actor):
-    """Return dict(province, provinceCn, region, regionCn, city) for one actor."""
-    city = city_from_name(actor.get("city"))
-    prov = province_from_postal(actor.get("postalZone"))
-    if not prov:
-        prov = province_from_text(actor.get("city"), actor.get("address"), actor.get("name"))
-    if not prov and city:
-        prov = CITY_TO_PROVINCE.get(city)
-    hint = foreign_hint(actor)
-    if not prov:
-        if hint:
-            return {
-                "province": "{} (overseas?)".format(hint),
-                "provinceCn": "{}?境外".format(hint),
-                "region": "Overseas",
-                "regionCn": REGION_CN["Overseas"],
-                "city": city or hint,
-            }
-        prov = "Unknown"
-    region = REGION_OF_PROVINCE.get(prov, "Unknown")
+def _overseas(label, city):
+    label = label or "Overseas"
     return {
-        "province": prov,
-        "provinceCn": PROVINCES.get(prov, "未知"),
+        "province": "{} (overseas)".format(label),
+        "provinceCn": "{}?境外".format(label),
+        "region": "Overseas",
+        "regionCn": REGION_CN["Overseas"],
+        "city": city or label,
+    }
+
+
+def classify(actor, country=None):
+    """Return dict(province, provinceCn, region, regionCn, city) for one actor.
+
+    ``country`` defaults to ``actor["country"]`` (ISO2).  Region classification
+    is only meaningful for Chinese actors; anything else is reported as
+    Overseas instead of being mapped through a Chinese postal prefix.
+    """
+    city = city_from_name(actor.get("city"))
+    code = str(country if country is not None else actor.get("country") or "").strip().upper()
+
+    if code and code not in CN_COUNTRY_CODES:
+        return _overseas(foreign_hint(actor, allow_zip=False) or code, city)
+
+    if code == "HK":
+        province = "Hong Kong"
+    elif code == "MO":
+        province = "Macau"
+    else:
+        province = province_from_postal(actor.get("postalZone"))
+        if not province:
+            province = province_from_text(actor.get("city"), actor.get("address"),
+                                          actor.get("name"))
+        if not province and city:
+            province = CITY_TO_PROVINCE.get(city)
+        if not province:
+            hint = foreign_hint(actor, allow_zip=(code != "CN"))
+            if hint:
+                return _overseas(hint, city)
+            province = "Unknown"
+
+    region = REGION_OF_PROVINCE.get(province, "Unknown")
+    return {
+        "province": province,
+        "provinceCn": PROVINCES.get(province, "未知"),
         "region": region,
         "regionCn": REGION_CN.get(region, "未知"),
         "city": city,

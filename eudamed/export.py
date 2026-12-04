@@ -48,7 +48,7 @@ def build_rows(records, actors, with_region=False, with_company=False):
                 "region": "", "province": "", "city": "",
                 "_region": "Unknown", "_province": "Unknown"}
         if with_region:
-            c = classify(actor)
+            c = classify(actor, country=actor.get("country"))
             base.update({
                 "region": "{} {}".format(c["regionCn"], c["region"]).strip(),
                 "province": "{} {}".format(c["provinceCn"], c["province"]).strip(),
@@ -153,19 +153,20 @@ def export_excel(records, actors, out_path, with_region=False, with_company=Fals
             ws2 = wb.create_sheet("Summary 统计")
             ws2.append(["Region 区域", "Actors 厂商数", "PRRC Persons 联系人数"])
             stats = {}
-            for r in chunk if len(chunks) > 1 else rows:
-                s = stats.setdefault(r["_region"], [0, 0])
-                if r["person_no"] in ("", 0, 1):
-                    s[0] += 1
+            scope_rows = chunk if len(chunks) > 1 else rows
+            for r in scope_rows:
+                entry = stats.setdefault(r["_region"], {"actors": set(), "persons": 0})
+                if r.get("srn"):
+                    entry["actors"].add(r["srn"])
                 if isinstance(r["person_no"], int) and r["person_no"] >= 1:
-                    s[1] += 1
+                    entry["persons"] += 1
             total_a = total_p = 0
             for region in REGION_ORDER:
                 if region in stats:
                     label = "{} {}".format(REGION_CN.get(region, ""), region).strip()
-                    ws2.append([label, stats[region][0], stats[region][1]])
-                    total_a += stats[region][0]
-                    total_p += stats[region][1]
+                    ws2.append([label, len(stats[region]["actors"]), stats[region]["persons"]])
+                    total_a += len(stats[region]["actors"])
+                    total_p += stats[region]["persons"]
             ws2.append(["Total 合计", total_a, total_p])
             for c in range(1, 4):
                 ws2.cell(row=1, column=c).font = Font(bold=True)

@@ -71,16 +71,17 @@ def capture(app, name):
 def main():
     app = gui.App()
     app.geometry("+40+20")
+    app.out_var.set("EUDAMED_PRRC_CN.xlsx")
 
     def shoot_ready():
         capture(app, "gui_main.png")
-        app.log("[index] Search reports totalElements=7445 totalPages=75")
-        app.log("[index] Index complete: 7445 actors")
-        app.log("[detail] Resuming: 0 already fetched; to fetch: 7445")
-        app.log("[detail] progress 3150/7445 (3.4/s, eta 1263s)")
-        app.progress["maximum"] = 7445
-        app.progress["value"] = 3150
-        app.status_var.set("detail: 3150/7445  (3.4/s, eta 1263s)")
+        app.log("[index] Search reports totalElements=7715 totalPages=78")
+        app.log("[index] Index complete: 7715 actors")
+        app.log("[detail] Resuming: 0 already fetched; to fetch: 7715")
+        app.log("[detail] progress 2900/7715 (3.4/s, eta 1263s)")
+        app.progress["maximum"] = 7715
+        app.progress["value"] = 2900
+        app.status_var.set("detail: 2900/7715  (3.4/s, eta 1263s)")
         app.update_idletasks()
         app.update()
         time.sleep(0.4)

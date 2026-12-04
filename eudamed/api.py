@@ -22,11 +22,24 @@ COUNTRIES_URL = BASE + "/countries"
 DEFAULT_ACTOR_TYPE = "refdata.actor-type.manufacturer"
 DEFAULT_COUNTRY = "CN"
 DEFAULT_LANG = "en"
-MAX_PAGE_SIZE = 100
+DEFAULT_PAGE_SIZE = 100
+# The public search endpoint silently caps a page at 300 rows but still
+# reports totalPages based on the requested size.  Asking for more than 300
+# would skip rows without any error, so the value is clamped here.
+MAX_PAGE_SIZE = 300
 
 
-def search_params(page, page_size=MAX_PAGE_SIZE, actor_type=DEFAULT_ACTOR_TYPE,
+def clamp_page_size(page_size):
+    try:
+        value = int(page_size)
+    except (TypeError, ValueError):
+        return DEFAULT_PAGE_SIZE
+    return max(1, min(MAX_PAGE_SIZE, value))
+
+
+def search_params(page, page_size=DEFAULT_PAGE_SIZE, actor_type=DEFAULT_ACTOR_TYPE,
                   country=DEFAULT_COUNTRY, lang=DEFAULT_LANG):
+    page_size = clamp_page_size(page_size)
     params = [
         ("page", page),
         ("pageSize", page_size),
@@ -43,7 +56,7 @@ def search_params(page, page_size=MAX_PAGE_SIZE, actor_type=DEFAULT_ACTOR_TYPE,
     return params
 
 
-def search_page(page, page_size=MAX_PAGE_SIZE, actor_type=DEFAULT_ACTOR_TYPE,
+def search_page(page, page_size=DEFAULT_PAGE_SIZE, actor_type=DEFAULT_ACTOR_TYPE,
                 country=DEFAULT_COUNTRY, lang=DEFAULT_LANG):
     return get_json(SEARCH_URL, params=search_params(page, page_size, actor_type, country, lang))
 

@@ -17,3 +17,9 @@ crawl*.log
 tools/bench*.py
 .DS_Store
 Thumbs.db
+
+# test/tooling artefacts
+tests/_runs/
+.pytest_cache/
+.coverage
+*.tmp

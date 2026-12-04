@@ -55,14 +55,14 @@ tokens (classic) → Generate, scope: `repo`) as the password, or use
 Binaries are built automatically by GitHub Actions 可执行文件由 Actions 自动构建.
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 Then on GitHub 然后在 GitHub 页面:
 **Actions** tab → the "Build release binaries" run finishes (~5 min) →
-**Releases** → `v1.0.0` now contains the 5 platform zips as release assets.
-Actions 页签等待构建完成（约 5 分钟）→ Releases 页的 v1.0.0 即附带 5 个平台压缩包。
+**Releases** → `v1.1.0` now contains the 5 platform zips as release assets.
+Actions 页签等待构建完成（约 5 分钟）→ Releases 页的 v1.1.0 即附带 5 个平台压缩包。
 
 ## 5. Make it discoverable 让别人更容易找到
 
